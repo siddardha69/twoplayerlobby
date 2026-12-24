@@ -1,0 +1,5 @@
+node_modules/
+desktop.ini
+.env
+.env.*
+*.log
