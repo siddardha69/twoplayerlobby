@@ -24,10 +24,9 @@
         <nav>
           <a href="#library" id="libraryLink">Game library</a
           ><button id="help"><i data-icon="circle-help"></i>How to play</button>
-          <label id="region"
-            ><i data-icon="globe"></i><span id="regionName">Country</span
-            ><select id="country" aria-label="Country shown in chat"></select
-          ></label>
+          <button id="region" aria-label="Location in chat">
+            <i data-icon="globe"></i><span id="regionName">Country</span>
+          </button>
         </nav>
       </div>
     </header>
@@ -45,8 +44,8 @@
           <h1>Two players.<br /><em>One more round.</em></h1>
           <p>Meet a stranger, play a game, and chat as you go.</p>
           <div class="row">
-            <button class="primary" id="quick">
-              <i data-icon="zap"></i> Quick match</button
+            <button class="primary" id="quick" disabled>
+              <i data-icon="zap"></i> Pick a game</button
             ><a class="browse" href="#library"
               >Browse games <i data-icon="arrow-down"></i
             ></a>

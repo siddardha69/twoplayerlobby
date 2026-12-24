@@ -31,7 +31,7 @@ function picture(game) {
 }
 let games = [],
   category = "All games",
-  pick = 0,
+  pick = null,
   seat = 0,
   solo = false,
   closed = false,
@@ -45,27 +45,131 @@ let games = [],
   typingTimer;
 const names = new Intl.DisplayNames(["en"], { type: "region" });
 const region = (code) => (code ? names.of(code) : "Hidden");
+let locationData,
+  place = {},
+  countryCode = "";
+function placeLabel(code, detail) {
+  return [region(code), code === "IN" ? detail : ""].filter(Boolean).join(", ");
+}
+function myPlace() {
+  return placeLabel(
+    countryCode,
+    [...new Set([place.city, place.state].filter(Boolean))].join(", "),
+  );
+}
+function showRegion() {
+  $("regionName").textContent = countryCode || "Hidden";
+  $("region").title = "Shown in chat · " + myPlace();
+}
 async function setupCountry() {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const { codes, suggested } = await fetch(
+  locationData = await fetch(
     "/countries?zone=" + encodeURIComponent(zone),
   ).then((r) => r.json());
-  const select = $("country");
-  select.add(new Option("Hide my country", ""));
-  for (const code of codes.sort((a, b) => region(a).localeCompare(region(b))))
-    select.add(new Option(region(code), code));
-  select.value = localStorage.getItem("region") ?? suggested;
-  function show() {
-    $("regionName").textContent = select.value || "Hidden";
-    $("region").title = "Country in chat · " + region(select.value);
-  }
-  show();
-  select.onchange = () => {
-    localStorage.setItem("region", select.value);
-    show();
-  };
+  countryCode = localStorage.getItem("region") ?? locationData.suggested;
+  if (countryCode === "IN")
+    place = {
+      state: localStorage.getItem("state") || "",
+      city: localStorage.getItem("city") || "",
+    };
+  showRegion();
 }
+function locationEditor(done) {
+  if (!locationData) {
+    dialog(
+      "Loading locations…",
+      button("Try again", () => locationEditor(done)),
+    );
+    return;
+  }
+  const { codes, india } = locationData;
+  const country = el("select"),
+    state = el("select"),
+    city = el("input");
+  country.id = "country";
+  state.id = "indiaState";
+  city.id = "indiaCity";
+  country.add(new Option("Hide my location", ""));
+  for (const code of codes.sort((a, b) => region(a).localeCompare(region(b))))
+    country.add(new Option(region(code), code));
+  country.value = countryCode;
+  state.add(new Option("Choose a state or territory", ""));
+  for (const name of Object.keys(india).sort())
+    state.add(new Option(name, name));
+  state.value = place.state || "";
+  const suggestions = el("datalist");
+  suggestions.id = "cities";
+  city.setAttribute("list", "cities");
+  city.placeholder = "e.g. Hyderabad";
+  city.maxLength = 35;
+  city.value = place.city || "";
+  function refreshCities() {
+    const cities = india[state.value] || Object.values(india).flat();
+    suggestions.replaceChildren(...cities.map((c) => new Option(c, c)));
+  }
+  refreshCities();
+  state.onchange = () => {
+    city.value = "";
+    refreshCities();
+  };
+  city.oninput = () => {
+    city.setCustomValidity("");
+    const match = Object.keys(india).find((s) =>
+      india[s].some((c) => c.toLowerCase() === city.value.trim().toLowerCase()),
+    );
+    if (match) state.value = match;
+  };
+  function field(text, control) {
+    const label = el("label", text, "field");
+    label.append(control);
+    return label;
+  }
+  const fields = el("div", undefined, "locality");
+  fields.append(
+    field("State or territory · optional", state),
+    field("City · optional", city),
+    suggestions,
+  );
+  country.onchange = () => (fields.hidden = country.value !== "IN");
+  country.onchange();
+  dialog(
+    "Location in chat",
+    el(
+      "p",
+      "Choose what your opponent sees. Your time zone suggests a country. You can change or hide it.",
+    ),
+    field("Country", country),
+    fields,
+    button(
+      "Save location",
+      () => {
+        const value = city.value.trim();
+        if (
+          country.value === "IN" &&
+          value &&
+          !/^[\p{L}][\p{L}\p{M} .'-]{0,34}$/u.test(value)
+        ) {
+          city.setCustomValidity(
+            "Enter a city name using letters, spaces, apostrophes, dots or hyphens.",
+          );
+          city.reportValidity();
+          return;
+        }
+        countryCode = country.value;
+        place = countryCode === "IN" ? { state: state.value, city: value } : {};
+        localStorage.setItem("region", countryCode);
+        localStorage.setItem("city", place.city || "");
+        localStorage.setItem("state", place.state || "");
+        showRegion();
+        done();
+      },
+      "primary",
+    ),
+  );
+}
+$("region").onclick = () => locationEditor(cancel);
 setupCountry().catch(() => ($("regionName").textContent = "Hidden"));
+
 const rules = {
   line: (g) =>
     "Tap a free tile. Line up " +
@@ -134,22 +238,111 @@ function cards() {
     dest.textContent = "No matching games. Try a different name or category.";
 }
 function dialog(title, ...children) {
+  clearPreview();
+  $("modal").scrollTop = 0;
   const heading = el("h2", title);
   heading.id = "modalTitle";
   $("detail").replaceChildren(heading, ...children);
   if (!$("modal").open) $("modal").showModal();
 }
+let exact = false,
+  ballotClock,
+  choices = [],
+  places = [];
+function chooseGame() {
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = "Search 30 games";
+  search.setAttribute("aria-label", "Find a game");
+  const list = el("div", undefined, "pickList");
+  function fill() {
+    list.replaceChildren();
+    const term = search.value.trim().toLowerCase();
+    for (const g of games
+      .filter((g) => g.name.toLowerCase().includes(term))
+      .sort((a, b) => a.name.localeCompare(b.name))) {
+      const item = button("", () => select(g.id));
+      const img = picture(g);
+      img.loading = "lazy";
+      item.append(img, el("strong", g.name), icon("chevron-right"));
+      list.append(item);
+    }
+    if (!list.children.length) list.append(el("p", "Try another game name."));
+  }
+  search.oninput = fill;
+  fill();
+  dialog("Pick your game", search, list);
+}
 function select(id) {
   pick = id;
   const g = games[id];
+  const toggle = el("input");
+  toggle.type = "checkbox";
+  toggle.checked = exact;
+  toggle.onchange = () => (exact = toggle.checked);
+  const label = el("label", undefined, "only");
+  label.append(toggle, "Only match me for this game");
+  const location = button(
+    countryCode === "IN" && !place.city && !place.state
+      ? "India · Add city or state"
+      : myPlace(),
+    () => locationEditor(() => select(id)),
+    "editLocation",
+  );
+  location.prepend(icon("globe"));
+  location.append(icon("chevron-right"));
   dialog(
     g.name,
     el("p", rules[g.kind](g)),
+    location,
+    label,
     button("Find a player", () => join(false), "primary"),
     button("Practice solo", () => join(true)),
   );
   $("detail").prepend(picture(g));
 }
+socket.on("ballot", ({ choices: ids, duration }) => {
+  if (!waiting) return;
+  const grid = el("div", undefined, "ballot");
+  const note = el(
+    "p",
+    "Vote for the first round. A tie goes to a coin toss. Play again together to try the other game.",
+  );
+  const clock = el("div", undefined, "countdown");
+  const deadline = performance.now() + duration;
+  function tick() {
+    const seconds = Math.max(
+      0,
+      Math.ceil((deadline - performance.now()) / 1000),
+    );
+    clock.textContent =
+      seconds + "s left · Your original pick counts if you skip.";
+  }
+  tick();
+  clearInterval(ballotClock);
+  ballotClock = setInterval(tick, 500);
+  for (const id of ids) {
+    const g = games[id];
+    const item = button("", () => {
+      socket.emit("vote", id);
+      for (const option of grid.children) option.disabled = true;
+      item.classList.add("voted");
+      note.textContent =
+        "You voted for " + g.name + ". Waiting for the other player…";
+    });
+    item.append(
+      picture(g),
+      el("span", id === pick ? "Your pick" : "Their pick"),
+      el("strong", g.name),
+    );
+    grid.append(item);
+  }
+  dialog("Which game first?", note, grid, clock, button("Leave vote", cancel));
+});
+function nextGame() {
+  return choices.find((id) => id !== state.id) ?? state.id;
+}
+
 function join(practice) {
   if (!games[pick]) {
     dialog(
@@ -170,17 +363,27 @@ function join(practice) {
   socket.emit("join", {
     id: pick,
     solo: practice,
-    country: $("country").value,
+    country: countryCode,
+    exact,
+    ...place,
   });
   dialog(
     "Finding a player…",
-    el("p", "Waiting for another " + games[pick].name + " player."),
+    el(
+      "p",
+      exact
+        ? "Waiting for another " + games[pick].name + " player."
+        : "Your pick is " +
+            games[pick].name +
+            ". If you choose different games, you’ll vote on which to play first.",
+    ),
     button("Practice solo", () => join(true)),
     button("Cancel", cancel),
   );
   $("detail").prepend(el("div", undefined, "pulse"));
 }
 function cancel() {
+  clearInterval(ballotClock);
   if (waiting) {
     socket.emit("leave");
     waiting = false;
@@ -189,16 +392,13 @@ function cancel() {
 }
 $("modal").oncancel = cancel;
 $("close").onclick = cancel;
-$("quick").onclick = () => {
-  pick = 0;
-  join(false);
-};
+$("quick").onclick = chooseGame;
 $("help").onclick = () =>
   dialog(
     "How to play",
     el(
       "p",
-      "Choose a game and select Find a player to meet someone in the same queue. Quick match searches for a Tic-Tac-Toe opponent. Practice solo plays against the computer.",
+      "Choose a game and select Find a player. Matching picks start immediately. Different picks go to a vote. Check Only match me for this game to wait for the same pick.",
     ),
     el(
       "p",
@@ -220,6 +420,7 @@ fetch("/catalog")
   .then((r) => r.json())
   .then((v) => {
     games = v;
+    $("quick").disabled = false;
     cards();
   })
   .catch(
@@ -256,6 +457,9 @@ socket.on("start", (data) => {
   }
   waiting = false;
   playing = true;
+  clearInterval(ballotClock);
+  choices = data.choices;
+  places = data.places;
   closed = false;
   seat = data.seat;
   solo = data.solo;
@@ -279,17 +483,21 @@ socket.on("start", (data) => {
   $("message").value = "";
   resetQuote();
   render(data.state);
-  eventLine("Connected · " + games[pick].name);
+  eventLine((data.reason || "Connected ·") + " " + data.state.name);
+  if (choices.length > 1)
+    eventLine("Next round together · " + games[nextGame()].name);
   eventLine(
     "You · " +
-      region(regions[seat]) +
+      placeLabel(regions[seat], places[seat]) +
       "   /   Opponent · " +
-      region(regions[1 - seat]),
+      placeLabel(regions[1 - seat], places[1 - seat]),
   );
   ping();
-  window.scrollTo(0, 0);
+  window.scrollTo({ top: 0, behavior: "instant" });
 });
 function exitRoom() {
+  clearPreview();
+  clearTimeout(typingTimer);
   if (socket.connected) socket.emit("leave");
   playing = false;
   waiting = false;
@@ -301,7 +509,7 @@ function exitRoom() {
 }
 function nextPlayer() {
   exitRoom();
-  join(false);
+  select(state.id);
 }
 $("exit").onclick = () => {
   if (closed || solo || state.end !== undefined) exitRoom();
@@ -316,6 +524,8 @@ $("exit").onclick = () => {
 function freeze(text) {
   if (!playing || closed) return;
   closed = true;
+  clearPreview();
+  clearTimeout(typingTimer);
   chosen = null;
   $("composer").hidden = true;
   $("typing").textContent = "";
@@ -334,8 +544,19 @@ function freeze(text) {
     button("Game library", exitRoom),
   );
 }
-socket.on("left", () => freeze("Your opponent left the room"));
+socket.on("left", () => {
+  if (waiting) {
+    clearInterval(ballotClock);
+    waiting = false;
+    dialog(
+      "Opponent left the vote",
+      button("Find another player", () => join(false), "primary"),
+      button("Pick another game", chooseGame),
+    );
+  } else freeze("Your opponent left the room");
+});
 socket.on("disconnect", () => {
+  clearInterval(ballotClock);
   if (playing) freeze("Connection lost");
   if (waiting) {
     waiting = false;
@@ -350,27 +571,22 @@ socket.on("notice", (who) => {
     $("again").disabled = true;
     $("again").textContent = "Waiting for opponent…";
   } else {
-    $("again").textContent = "Accept rematch";
-    eventLine("Your opponent wants a rematch.");
+    if (closed) return;
+    $("again").textContent =
+      choices.length > 1 ? "Play " + games[nextGame()].name : "Accept rematch";
+    eventLine("Your opponent wants to play " + games[nextGame()].name + ".");
   }
 });
 socket.on("state", (s) => {
   if (playing && !closed) {
     if (state.end !== undefined && s.end === undefined)
-      eventLine("Rematch started");
+      eventLine("New round · " + s.name);
     chosen = null;
     render(s);
   }
 });
 let unread = 0;
-const chatLink = button(
-  "Chat",
-  () => {
-    $("message").scrollIntoView({ block: "center" });
-    $("message").focus({ preventScroll: true });
-  },
-  "chatLink",
-);
+const chatLink = button("Chat", openChat, "chatLink");
 document.querySelector(".roomnav").insertBefore(chatLink, $("ping"));
 function showUnread() {
   chatLink.replaceChildren(
@@ -379,13 +595,77 @@ function showUnread() {
   );
   chatLink.classList.toggle("unread", unread > 0);
 }
-const visibleChat = new IntersectionObserver(([entry]) => {
-  if (entry.isIntersecting) {
-    unread = 0;
-    showUnread();
+let previewTimer;
+const preview = button("", openChat, "chatPreview");
+preview.hidden = true;
+preview.setAttribute("aria-live", "polite");
+$("room").append(preview);
+function clearPreview() {
+  clearTimeout(previewTimer);
+  preview.hidden = true;
+  preview.replaceChildren();
+}
+function openChat() {
+  clearPreview();
+  $("message").focus({ preventScroll: true });
+  $("message").scrollIntoView({ block: "center", behavior: "instant" });
+  unread = 0;
+  showUnread();
+}
+function inGame() {
+  if (!playing || closed || solo || $("modal").open || document.hidden)
+    return false;
+  const messages = $("messages").getBoundingClientRect();
+  const board = $("board").getBoundingClientRect();
+  const height = window.visualViewport?.height ?? innerHeight;
+  const top = window.visualViewport?.offsetTop ?? 0;
+  const bottom = top + height;
+  const visible =
+    Math.min(bottom, messages.bottom) - Math.max(top, messages.top);
+  const viewingChat =
+    visible >= messages.height * 0.6 ||
+    messages.bottom <= bottom + 1 ||
+    (document.activeElement === $("message") && visible > 0);
+  return !viewingChat && board.bottom > top && board.top < bottom;
+}
+function syncChatView() {
+  if (!inGame()) {
+    clearPreview();
+    if (
+      unread &&
+      $("messages").getBoundingClientRect().top < innerHeight &&
+      !$("modal").open
+    ) {
+      unread = 0;
+      showUnread();
+    }
   }
-});
-visibleChat.observe($("form"));
+}
+function showPreview(text, typing = false) {
+  if (!inGame()) return;
+  if (typing && !preview.hidden && preview.dataset.kind === "message") return;
+  clearTimeout(previewTimer);
+  preview.dataset.kind = typing ? "typing" : "message";
+  const content = el("div");
+  if (typing) {
+    content.append(el("span", "Opponent is typing"), el("b", "•••"));
+  } else {
+    content.append(el("strong", "Opponent"), el("span", text));
+  }
+  preview.replaceChildren(
+    icon("message-circle"),
+    content,
+    icon("chevron-right"),
+  );
+  preview.hidden = false;
+  previewTimer = setTimeout(clearPreview, typing ? 2500 : 4500);
+}
+window.addEventListener("scroll", syncChatView, { passive: true });
+window.addEventListener("resize", syncChatView);
+window.visualViewport?.addEventListener("resize", syncChatView);
+document.addEventListener("visibilitychange", syncChatView);
+$("message").addEventListener("focus", clearPreview);
+
 const role = (s, i) => {
   switch (s.kind) {
     case "chess":
@@ -524,7 +804,11 @@ function render(s) {
       button("Find another player", nextPlayer, "primary"),
     );
   else if (s.end !== undefined) {
-    const again = button("Play again", () => socket.emit("again"), "primary");
+    const again = button(
+      choices.length > 1 ? "Next · " + games[nextGame()].name : "Play again",
+      () => socket.emit("again"),
+      "primary",
+    );
     again.id = "again";
     actions.replaceChildren(again, button("Game library", exitRoom));
   }
@@ -695,7 +979,8 @@ function diceBoard(s, draw, actions, send, active) {
 }
 function chatMessage(m) {
   const mine = m.seat === seat;
-  if (!mine && $("form").getBoundingClientRect().bottom > innerHeight) {
+  if (!mine && inGame()) {
+    showPreview(m.text);
     unread++;
     showUnread();
   }
@@ -705,7 +990,7 @@ function chatMessage(m) {
   const code = regions[m.seat];
   meta.append(
     el("strong", label),
-    el("span", code ? region(code) : ""),
+    el("span", code ? placeLabel(code, places[m.seat]) : ""),
     el(
       "time",
       new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -737,13 +1022,19 @@ function chatMessage(m) {
 }
 socket.on("chat", chatMessage);
 socket.on("typing", (value) => {
+  if (value) showPreview("", true);
+  else if (preview.dataset.kind === "typing") clearPreview();
   clearTimeout(typingTimer);
   $("typing").textContent = value ? "Opponent is typing…" : "";
   typingTimer = setTimeout(() => ($("typing").textContent = ""), 2500);
 });
 let typedAt = 0;
 $("message").oninput = () => {
-  if (Date.now() - typedAt > 900 || !$("message").value) {
+  if (
+    Date.now() - typedAt > 900 ||
+    !$("message").value ||
+    $("message").value.length === 1
+  ) {
     socket.volatile.emit("typing", !!$("message").value);
     typedAt = Date.now();
   }
@@ -755,7 +1046,10 @@ function post(text, fromInput) {
       $("typing").textContent = "Wait a moment and send again.";
       return;
     }
-    if (fromInput && $("message").value === text) $("message").value = "";
+    if (fromInput && $("message").value === text) {
+      $("message").value = "";
+      typedAt = 0;
+    }
     resetQuote();
   });
 }
