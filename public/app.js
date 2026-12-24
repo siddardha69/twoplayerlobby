@@ -1,20 +1,867 @@
-const $=id=>document.getElementById(id),socket=io(),el=(tag,txt)=>{let e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;return e},btn=(txt,fn)=>{let b=el('button',txt);b.onclick=fn;return b};
-let games=[],category='All games',pick=0,seat=0,solo=false,closed=false,reply=null,st,chosen=null,letter='S',playing=false;
-const colors=[['#f3d0bb','#995837'],['#d9dfbc','#3f5639'],['#cbdedb','#31685f'],['#f4d99a','#795b25'],['#dbd2ed','#684e92'],['#cddce8','#38485e']],icons=['× ○\n○ ×','♞','⚂ ↗','●●●\n●○●','⚄ ⚁','◑ ◒','×××','○ ×','●●○','●○●','○●○','◐','▥','▤','21','◆','31','⚂','⚅','⚃ ⚁','▦','↝','↗','⬡','⬢','SOS','▥','◈','♟','♙'];
-const rule={line:g=>'Place '+g.k+' marks in a row to win.',misline:()=>'Three in a row loses. Force your opponent to complete a line.',drop:g=>'Drop pieces into columns. Connect '+g.k+' in any direction.',chess:()=>'Checkmate the opposing king. Tap a piece and its destination, or choose a move below. N means knight, B bishop, R rook, Q queen and K king.',race:g=>'Roll to reach '+g.n+'. Ladders go from 3 to 9 and 8 to 15. Slides go from 17 to 5 and 22 to 12.',ludo:()=>'Roll and move either token. Land on an opponent to send them home. Bring both tokens to 24 by exact rolls.',flip:()=>'Bracket enemy discs in a straight line to flip them. Most discs wins.',hex:()=>'Connect opposite sides with neighboring pieces. X connects left to right, O connects top to bottom. Diagonal neighbors run from upper right to lower left.',sos:()=>'Place S or O. Each new straight SOS earns a point and another turn.',dom:()=>'Cover two empty squares. X plays down and O plays right. Last move wins.',iso:()=>'Move to a neighboring empty square. Your previous square disappears. Trap your opponent to win.',pawn:()=>'Move a pawn forward or capture diagonally. Reach the opposite edge or leave your opponent without a move.',nim:g=>'Remove any number from one pile. Taking the last stone '+(g.n?'loses.':'wins.'),take:g=>'Take 1 to '+g.k+' at a time. Take the last counter to win.',mistake:()=>'Take 1 to 3 counters. Whoever takes the last one loses.',pig:()=>'Roll to build your turn total, or bank it. A one wipes this turn. First to 50 wins.',high:g=>'Each player rolls '+g.n+' times. Highest total wins.',box:()=>'Choose open numbers adding to your roll. Close all nine or finish with the highest closed total.'};
-function cards(){let dest=$('cards');dest.replaceChildren();games.filter(g=>(category==='All games'||category===g.cat)&&g.name.toLowerCase().includes($('search').value.trim().toLowerCase())).forEach(g=>{let c=btn('',()=>select(g.id));c.className='card';let img=el('div');img.className='thumb';let co=colors[g.id%6];img.style.setProperty('--tint',co[0]);img.style.setProperty('--ink',co[1]);let art=el('span',icons[g.id]);art.className='glyph';img.append(art);let d=el('span');d.className='cardinfo';d.append(el('small',g.cat.toUpperCase()),el('i','↗'),el('b',g.name));c.append(img,d);dest.append(c)});if(!dest.children.length)dest.textContent='No matching games.'}
-function dialog(...children){$('detail').replaceChildren(...children);if(!$('modal').open)$('modal').showModal()}
-function select(id){pick=id;let g=games[id];dialog(el('small',g.cat.toUpperCase()),el('h2',g.name),el('p',rule[g.kind](g)),btn('Find a player →',()=>join(false)),btn('Practice solo',()=>join(true)))}
-function join(practice){if(!socket.connected){dialog(el('p','Connecting to the arcade. Try again in a moment.'));return}socket.emit('join',{id:pick,solo:practice});dialog(el('h2','Finding a player…'),el('p','Waiting for someone to play '+games[pick].name+'.'),btn('Practice while alone',()=>join(true)),btn('Cancel',cancel))}
-function cancel(){socket.emit('leave');$('modal').close()}$('modal').oncancel=()=>socket.emit('leave');$('close').onclick=cancel;$('quick').onclick=()=>{pick=0;join(false)};$('help').onclick=()=>dialog(el('h2','How to play'),el('p','Pick a game and choose Find a player. You’ll meet someone waiting for the same game. Quick match opens the Tic-Tac-Toe queue. Practice solo to try a round immediately.'));$('search').oninput=cards;
-for(let c of ['All games','Grid','Strategy','Dice']){let b=btn(c,()=>{category=c;document.querySelector('#filters .active')?.classList.remove('active');b.classList.add('active');cards()});if(c===category)b.className='active';$('filters').append(b)}
-fetch('/catalog').then(r=>r.json()).then(v=>{games=v;cards()});
-function resetQuote(){reply=null;$('quote').replaceChildren()}
-socket.on('start',d=>{playing=true;closed=false;seat=d.seat;solo=d.solo;chosen=null;$('modal').close();$('home').hidden=true;$('room').hidden=false;$('messages').replaceChildren(el('p',solo?'Practice room · computer opponent':'You’re connected. Say hello!'));$('form').hidden=solo;$('message').disabled=solo;resetQuote();render(d.state);window.scrollTo(0,0)});
-$('exit').onclick=()=>{socket.emit('leave');playing=false;$('room').hidden=true;$('home').hidden=false};function freeze(msg){closed=true;if(st)render(st);$('status').textContent=msg;$('message').disabled=true}
-socket.on('left',()=>freeze('Your opponent left the room. Return to the library to find another player.'));socket.on('disconnect',()=>{if(playing)freeze('Connection lost. Leave the room to match again.');else if($('modal').open)dialog(el('p','Connection lost. Close and try again.'))});socket.on('notice',v=>$('status').textContent=v);socket.on('state',s=>{chosen=null;render(s)});
-function render(s){st=s;let active=!closed&&s.t===seat&&s.end===undefined,board=$('board'),actions=$('actions');board.replaceChildren();actions.replaceChildren();$('title').textContent=s.name;$('mode').textContent=solo?'SOLO PRACTICE':'LIVE MATCH · PLAYER '+(seat+1);$('rules').textContent=rule[s.kind](s);$('status').textContent=(s.end===undefined?(active?'Your turn':solo?'Computer’s turn':'Opponent’s turn'):s.end===2?'Draw game':s.end===seat?'You won!':'Opponent won')+(s.msg?' · '+s.msg:'');let send=a=>{if(active)socket.emit('move',a)},draw=(cells,n,act)=>{board.style.gridTemplateColumns='repeat('+n+',1fr)';cells.forEach((v,i)=>{let a=act(i),b=btn(v,()=>a?.());b.disabled=!active||!a;b.setAttribute('aria-label','Square '+(i+1)+' '+v);if((Math.floor(i/n)+i%n)%2)b.className='b';board.append(b)})};
-if(s.board.length){if(s.kind==='sos')actions.append(btn('Place '+letter+' ⇄',()=>{letter=letter==='S'?'O':'S';render(s)}));draw(s.board.map(v=>v==='A'?'×':v==='B'?'○':v),s.n,i=>{if(s.kind==='pawn'){if(s.actions.some(x=>x.startsWith(i+'>')))return ()=>{chosen=i;render(s);board.children[i].style.outline='3px solid purple'};let a=chosen+'>'+i;return s.actions.includes(a)?()=>send(a):null}let a=s.kind==='sos'?i+':'+letter:String(i);if(s.kind==='drop')a=s.actions.find(x=>Number(x)%s.n===i%s.n);return s.actions.includes(a)?()=>send(a):null})}
-else{if(s.kind==='chess'){let map='♙♘♗♖♕♔♟♞♝♜♛♚',str=s.fen.split(' ')[0].replaceAll('/','').replace(/[1-8]/g,v=>' '.repeat(+v));draw([...str].map((x,i)=>(x===' '?'':map['PNBRQKpnbrqk'.indexOf(x)])+('abcdefgh'[i%8]+(8-Math.floor(i/8)))),8,i=>{let sq='abcdefgh'[i%8]+(8-Math.floor(i/8));let routes=s.routes||[],dest=routes.filter(r=>r[0]===chosen&&r[1]===sq);if(dest.length)return ()=>{if(dest.length===1)send(dest[0][2]);else dialog(el('h2','Promote pawn'),...dest.map(r=>btn(r[2],()=>{$('modal').close();send(r[2])})))};if(routes.some(r=>r[0]===sq))return ()=>{chosen=sq;render(s)}});for(let [i,c] of Array.from(board.children).entries()){let sq='abcdefgh'[i%8]+(8-Math.floor(i/8));let glyph=str[i]===' '?'':map['PNBRQKpnbrqk'.indexOf(str[i])];c.textContent=glyph;c.classList.add('chesscell');c.dataset.sq=sq;if(chosen===sq)c.classList.add('selected');if((s.routes||[]).some(r=>r[0]===chosen&&r[1]===sq))c.classList.add('target')}}
-if(s.kind==='race'||s.kind==='ludo'){let cells=Array.from({length:s.n},(_,i)=>{let pos=i+1,marks=s.kind==='race'?s.pos.map((v,t)=>v===pos?'AB'[t]:'').join(''):s.tokens.flatMap((pair,t)=>pair.map(v=>v===pos?'AB'[t]:'')).join('');return marks||String(pos)+(s.kind==='race'?({3:'↗',8:'↗',17:'↘',22:'↘'}[pos]||''):'')});draw(cells,Math.ceil(Math.sqrt(s.n)),()=>null)}let info={race:'Positions · '+s.pos.join(' / ')+' of '+s.n,ludo:'Tokens · '+s.tokens.map(v=>v.join(', ')).join(' vs '),nim:'Piles · '+s.piles.join(' / '),take:s.remaining+' counters left',mistake:s.remaining+' counters left',pig:'Scores '+s.score.join(' / ')+' · Turn total '+s.pot,high:'Scores '+s.score.join(' / ')+' · Roll '+s.round+' of '+2*s.n,box:'Roll '+s.roll+' · Closed: '+(s.tiles?.[s.t]?.join(', ')||'none')};if(info[s.kind]){let p=el('h3',info[s.kind]);p.style.width='100%';actions.append(p)}if(active)s.actions.forEach(a=>actions.append(btn(s.kind==='nim'?'Pile '+(+a.split(':')[0]+1)+' · take '+a.split(':')[1]:a,()=>send(a))))}if(s.kind==='sos')actions.append(el('p','Score '+s.score.join(' / ')));if(s.end!==undefined&&!closed)actions.append(btn('Play again',()=>socket.emit('again')))}
-$('form').onsubmit=e=>{e.preventDefault();if(!closed&&$('message').value.trim()){socket.emit('chat',{text:$('message').value,reply});$('message').value='';resetQuote()}};socket.on('chat',m=>{let row=el('p');row.append(el('strong',m.seat===seat?'You':'Opponent'));if(m.quote)row.append(el('blockquote',m.quote));row.append(el('div',m.text),btn('↩ Reply',()=>{reply=m.id;$('quote').replaceChildren(el('span','Replying to “'+m.text.slice(0,40)+'” '),btn('×',resetQuote));$('message').focus()}));$('messages').append(row);$('messages').scrollTop=$('messages').scrollHeight});
+const $ = (id) => document.getElementById(id);
+const socket = io();
+function el(tag, text, cls) {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+}
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  use.setAttribute("href", "/icons.svg#" + name);
+  svg.setAttribute("aria-hidden", "true");
+  svg.append(use);
+  return svg;
+}
+document
+  .querySelectorAll("[data-icon]")
+  .forEach((n) => n.append(icon(n.dataset.icon)));
+function button(text, click, cls) {
+  const b = el("button", text, cls);
+  b.type = "button";
+  b.onclick = click;
+  return b;
+}
+function picture(game) {
+  const img = el("img");
+  img.alt = "";
+  img.src = "/art/" + game.id + ".webp";
+  return img;
+}
+let games = [],
+  category = "All games",
+  pick = 0,
+  seat = 0,
+  solo = false,
+  closed = false,
+  reply = null,
+  state,
+  chosen = null,
+  letter = "S",
+  playing = false,
+  waiting = false,
+  regions = [],
+  typingTimer;
+const names = new Intl.DisplayNames(["en"], { type: "region" });
+const region = (code) => (code ? names.of(code) : "Hidden");
+async function setupCountry() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { codes, suggested } = await fetch(
+    "/countries?zone=" + encodeURIComponent(zone),
+  ).then((r) => r.json());
+  const select = $("country");
+  select.add(new Option("Hide my country", ""));
+  for (const code of codes.sort((a, b) => region(a).localeCompare(region(b))))
+    select.add(new Option(region(code), code));
+  select.value = localStorage.getItem("region") ?? suggested;
+  function show() {
+    $("regionName").textContent = select.value || "Hidden";
+    $("region").title = "Country in chat · " + region(select.value);
+  }
+  show();
+  select.onchange = () => {
+    localStorage.setItem("region", select.value);
+    show();
+  };
+}
+setupCountry().catch(() => ($("regionName").textContent = "Hidden"));
+const rules = {
+  line: (g) =>
+    "Tap a free tile. Line up " +
+    g.k +
+    " marks horizontally, vertically or diagonally to win.",
+  misline: () =>
+    "Avoid making three in a row. Whoever completes a line first loses.",
+  drop: (g) =>
+    "Tap any column to drop a disc. Connect " +
+    g.k +
+    " discs in a row, column or diagonal.",
+  chess: () =>
+    "Select a piece, then a highlighted square. Attack the other king so it has no escape to win.",
+  race: (g) =>
+    "Roll to reach " +
+    g.n +
+    " first. Green squares lift you up a ladder. Red squares slide you back.",
+  ludo: () =>
+    "Roll, then choose a pawn. Landing on a rival sends it home. Get both pawns to 24 with exact rolls.",
+  flip: () =>
+    "Play on a dot to trap opposing discs between yours and flip them. Most discs at the end wins.",
+  hex: () =>
+    "Link neighboring tiles from one colored edge to the opposite edge. Diagonal links run from top right to bottom left.",
+  sos: () =>
+    "Choose S or O, then tap a tile. Make SOS in any direction for a point and another turn. Highest score wins.",
+  dom: () =>
+    "Cover two squares at once. X plays down and O plays right. Make the last move to win.",
+  iso: () =>
+    "Move to a marked square. Your old tile disappears. Trap your opponent to win.",
+  pawn: () =>
+    "Select a pawn, then a marked destination. Move forward or capture diagonally. Reach the far edge or block every rival pawn.",
+  nim: (g) =>
+    "Pick one pile and remove as many stones as you like from it. Taking the last stone " +
+    (g.n ? "loses." : "wins."),
+  take: (g) =>
+    "Take 1 to " + g.k + " counters per turn. Take the last one to win.",
+  mistake: () => "Take 1 to 3 counters. Whoever takes the last one loses.",
+  pig: () =>
+    "Roll to build your turn total. Bank to save points and end your turn. A one erases unbanked points. First to 50 wins.",
+  high: (g) => "Roll " + g.n + " times each. The highest total wins.",
+  box: () =>
+    "Choose open numbers that add up to your roll. Your turn continues until you have to pass. Close all nine or get the highest sum to win.",
+};
+function cards() {
+  const dest = $("cards");
+  dest.replaceChildren();
+  for (const g of games) {
+    if (
+      (category !== "All games" && category !== g.cat) ||
+      !g.name.toLowerCase().includes($("search").value.trim().toLowerCase())
+    )
+      continue;
+    const card = button("", () => select(g.id), "card");
+    const img = picture(g);
+    img.loading = dest.children.length < 4 ? "eager" : "lazy";
+    const info = el("div", undefined, "cardinfo");
+    const title = el("div");
+    title.append(el("strong", g.name), el("span", g.cat));
+    const arrow = el("b");
+    arrow.append(icon("arrow-right"));
+    info.append(title, arrow);
+    card.append(img, info);
+    dest.append(card);
+  }
+  if (!dest.children.length)
+    dest.textContent = "No matching games. Try a different name or category.";
+}
+function dialog(title, ...children) {
+  const heading = el("h2", title);
+  heading.id = "modalTitle";
+  $("detail").replaceChildren(heading, ...children);
+  if (!$("modal").open) $("modal").showModal();
+}
+function select(id) {
+  pick = id;
+  const g = games[id];
+  dialog(
+    g.name,
+    el("p", rules[g.kind](g)),
+    button("Find a player", () => join(false), "primary"),
+    button("Practice solo", () => join(true)),
+  );
+  $("detail").prepend(picture(g));
+}
+function join(practice) {
+  if (!games[pick]) {
+    dialog(
+      "Loading games…",
+      button("Try again", () => join(practice)),
+    );
+    return;
+  }
+  if (!socket.connected) {
+    dialog(
+      "Connecting…",
+      el("p", "Please try again in a moment."),
+      button("Try again", () => join(practice)),
+    );
+    return;
+  }
+  waiting = true;
+  socket.emit("join", {
+    id: pick,
+    solo: practice,
+    country: $("country").value,
+  });
+  dialog(
+    "Finding a player…",
+    el("p", "Waiting for another " + games[pick].name + " player."),
+    button("Practice solo", () => join(true)),
+    button("Cancel", cancel),
+  );
+  $("detail").prepend(el("div", undefined, "pulse"));
+}
+function cancel() {
+  if (waiting) {
+    socket.emit("leave");
+    waiting = false;
+  }
+  $("modal").close();
+}
+$("modal").oncancel = cancel;
+$("close").onclick = cancel;
+$("quick").onclick = () => {
+  pick = 0;
+  join(false);
+};
+$("help").onclick = () =>
+  dialog(
+    "How to play",
+    el(
+      "p",
+      "Choose a game and select Find a player to meet someone in the same queue. Quick match searches for a Tic-Tac-Toe opponent. Practice solo plays against the computer.",
+    ),
+    el(
+      "p",
+      "Your country is suggested from your time zone. Change or hide it using the globe before joining.",
+    ),
+  );
+$("search").oninput = cards;
+for (const c of ["All games", "Grid", "Strategy", "Dice"]) {
+  const b = button(c, () => {
+    category = c;
+    document.querySelector("#filters .active").classList.remove("active");
+    b.classList.add("active");
+    cards();
+  });
+  if (c === category) b.className = "active";
+  $("filters").append(b);
+}
+fetch("/catalog")
+  .then((r) => r.json())
+  .then((v) => {
+    games = v;
+    cards();
+  })
+  .catch(
+    () => ($("cards").textContent = "Could not load games. Refresh to retry."),
+  );
+function resetQuote() {
+  reply = null;
+  $("quote").replaceChildren();
+}
+function log(node) {
+  const list = $("messages");
+  list.append(node);
+  if (list.children.length > 120) list.firstChild.remove();
+  list.scrollTop = list.scrollHeight;
+}
+function eventLine(text) {
+  log(el("div", text, "event"));
+}
+function ping() {
+  if (!socket.connected || !playing) return;
+  const start = performance.now();
+  socket.timeout(4000).emit("latency", (err) => {
+    $("ping").replaceChildren(
+      icon("wifi"),
+      err ? "Slow connection" : Math.round(performance.now() - start) + " ms",
+    );
+  });
+}
+setInterval(ping, 10000);
+socket.on("start", (data) => {
+  if (!waiting) {
+    socket.emit("leave");
+    return;
+  }
+  waiting = false;
+  playing = true;
+  closed = false;
+  seat = data.seat;
+  solo = data.solo;
+  chatLink.hidden = solo;
+  unread = 0;
+  showUnread();
+  regions = data.countries;
+  chosen = null;
+  letter = "S";
+  $("modal").close();
+  $("home").hidden = true;
+  $("room").hidden = false;
+  $("region").hidden = true;
+  $("libraryLink").hidden = true;
+  $("messages").replaceChildren();
+  $("chat").hidden = solo;
+  $("guide").hidden = !solo;
+  $("presence").textContent = "Connected";
+  $("composer").hidden = false;
+  $("typing").textContent = "";
+  $("message").value = "";
+  resetQuote();
+  render(data.state);
+  eventLine("Connected · " + games[pick].name);
+  eventLine(
+    "You · " +
+      region(regions[seat]) +
+      "   /   Opponent · " +
+      region(regions[1 - seat]),
+  );
+  ping();
+  window.scrollTo(0, 0);
+});
+function exitRoom() {
+  if (socket.connected) socket.emit("leave");
+  playing = false;
+  waiting = false;
+  $("modal").close();
+  $("room").hidden = true;
+  $("home").hidden = false;
+  $("libraryLink").hidden = false;
+  $("region").hidden = false;
+}
+function nextPlayer() {
+  exitRoom();
+  join(false);
+}
+$("exit").onclick = () => {
+  if (closed || solo || state.end !== undefined) exitRoom();
+  else
+    dialog(
+      "Leave the room?",
+      el("p", "This ends the match for both players."),
+      button("Stay", cancel),
+      button("Leave match", exitRoom, "danger"),
+    );
+};
+function freeze(text) {
+  if (!playing || closed) return;
+  closed = true;
+  chosen = null;
+  $("composer").hidden = true;
+  $("typing").textContent = "";
+  $("presence").textContent = "Offline";
+  resetQuote();
+  render(state);
+  $("status").textContent = text;
+  eventLine(text);
+  dialog(
+    text,
+    el(
+      "p",
+      "This match has ended. You can find another player or return to the library.",
+    ),
+    button("Find another player", nextPlayer, "primary"),
+    button("Game library", exitRoom),
+  );
+}
+socket.on("left", () => freeze("Your opponent left the room"));
+socket.on("disconnect", () => {
+  if (playing) freeze("Connection lost");
+  if (waiting) {
+    waiting = false;
+    dialog(
+      "Connection lost",
+      button("Try again", () => join(false)),
+    );
+  }
+});
+socket.on("notice", (who) => {
+  if (who === seat) {
+    $("again").disabled = true;
+    $("again").textContent = "Waiting for opponent…";
+  } else {
+    $("again").textContent = "Accept rematch";
+    eventLine("Your opponent wants a rematch.");
+  }
+});
+socket.on("state", (s) => {
+  if (playing && !closed) {
+    if (state.end !== undefined && s.end === undefined)
+      eventLine("Rematch started");
+    chosen = null;
+    render(s);
+  }
+});
+let unread = 0;
+const chatLink = button(
+  "Chat",
+  () => {
+    $("message").scrollIntoView({ block: "center" });
+    $("message").focus({ preventScroll: true });
+  },
+  "chatLink",
+);
+document.querySelector(".roomnav").insertBefore(chatLink, $("ping"));
+function showUnread() {
+  chatLink.replaceChildren(
+    icon("message-circle"),
+    unread ? "Chat (" + unread + ")" : "Chat",
+  );
+  chatLink.classList.toggle("unread", unread > 0);
+}
+const visibleChat = new IntersectionObserver(([entry]) => {
+  if (entry.isIntersecting) {
+    unread = 0;
+    showUnread();
+  }
+});
+visibleChat.observe($("form"));
+const role = (s, i) => {
+  switch (s.kind) {
+    case "chess":
+    case "pawn":
+      return i ? "Black" : "White";
+    case "hex":
+      return i ? "Top to bottom" : "Left to right";
+    case "flip":
+    case "drop":
+      return i ? "Coral" : "Mint";
+    case "dom":
+      return i ? "Coral · Across" : "Mint · Down";
+    case "iso":
+    case "line":
+    case "misline":
+      return s.n === 3 ? (i ? "O" : "X") : i ? "Coral" : "Mint";
+    case "high":
+    case "pig":
+    case "sos":
+      return s.score[i] + " pts";
+    case "ludo":
+      return s.tokens[i].join(" & ");
+    case "race":
+      return s.pos[i] + " / " + s.n;
+    default:
+      return "Player " + (i + 1);
+  }
+};
+function playerPanel(s, i) {
+  const box = el(
+    "div",
+    undefined,
+    "player side" +
+      i +
+      (s.t === i && s.end === undefined && !closed ? " current" : ""),
+  );
+  const avatar = el("b");
+  avatar.append(icon(i !== seat && solo ? "bot" : "user-round"));
+  const name = el("div");
+  name.append(
+    el("strong", i === seat ? "You" : solo ? "Computer" : "Opponent"),
+    el("span", role(s, i)),
+  );
+  box.append(avatar, name);
+  return box;
+}
+function render(s) {
+  state = s;
+  const active = !closed && s.t === seat && s.end === undefined;
+  const board = $("board"),
+    actions = $("actions");
+  board.replaceChildren();
+  board.className = s.kind;
+  actions.replaceChildren();
+  $("title").textContent = s.name;
+  $("players").replaceChildren(
+    playerPanel(s, seat),
+    el("b", "vs"),
+    playerPanel(s, 1 - seat),
+  );
+  $("hint").textContent = rules[s.kind](s);
+  const turn = active
+    ? "Your turn"
+    : solo
+      ? "Computer’s turn"
+      : "Opponent’s turn";
+  $("status").textContent =
+    (s.end === undefined
+      ? turn
+      : s.end === 2
+        ? "Draw"
+        : s.end === seat
+          ? "You won!"
+          : "Opponent won") + (s.msg ? " · " + s.msg : "");
+  $("status").className = s.end === seat ? "win" : "";
+  if (solo) {
+    $("guide").replaceChildren(
+      picture(s),
+      el("small", "Solo practice"),
+      el("h3", "How to play"),
+      el("p", rules[s.kind](s)),
+      button("Find a player", nextPlayer, "primary"),
+    );
+  }
+  const send = (a) => {
+    if (active && socket.connected) socket.emit("move", a);
+  };
+  const draw = (cells, n, build) => {
+    board.style.setProperty("--n", n);
+    cells.forEach((value, index) => {
+      const tile = button("", null, "tile");
+      tile.setAttribute("aria-label", "Square " + (index + 1));
+      if ((Math.floor(index / n) + (index % n)) % 2) tile.classList.add("dark");
+      build(tile, value, index);
+      tile.disabled = !active || !tile.onclick;
+      board.append(tile);
+    });
+  };
+  if (solo && innerWidth > 760) $("hint").textContent = practiceHint(s, active);
+  if (s.kind === "chess" || s.kind === "pawn")
+    chessBoard(s, draw, send, active);
+  else if (s.board.length) {
+    if (active && s.kind === "sos")
+      for (const l of ["S", "O"])
+        actions.append(
+          button(
+            "Place " + l,
+            () => {
+              letter = l;
+              render(s);
+            },
+            letter === l ? "primary" : "",
+          ),
+        );
+    if (s.n === 3) board.classList.add("big");
+    draw(s.board, s.n, (tile, v, i) => {
+      let action = s.kind === "sos" ? i + ":" + letter : String(i);
+      if (s.kind === "drop")
+        action = s.actions.find((a) => Number(a) % s.n === i % s.n);
+      if (s.actions.includes(action)) {
+        tile.onclick = () => send(action);
+        if (active && ["flip", "iso"].includes(s.kind))
+          tile.classList.add("target");
+      }
+      if (v === "A" || v === "B") {
+        const mark = v === "A" ? "X" : "O";
+        tile.append(el("span", undefined, "mark " + mark));
+        tile.setAttribute("aria-label", "Square " + (i + 1) + " " + mark);
+      } else if (v) tile.textContent = v;
+      if (s.winning?.includes(i)) tile.classList.add("winning");
+      if (s.last === i) tile.classList.add("latest");
+    });
+  } else diceBoard(s, draw, actions, send, active);
+  if (closed)
+    actions.replaceChildren(
+      button("Find another player", nextPlayer, "primary"),
+    );
+  else if (s.end !== undefined) {
+    const again = button("Play again", () => socket.emit("again"), "primary");
+    again.id = "again";
+    actions.replaceChildren(again, button("Game library", exitRoom));
+  }
+}
+$("learn").onclick = () =>
+  dialog(
+    state.name,
+    el("p", rules[state.kind](state)),
+    button("Got it", cancel, "primary"),
+  );
+function chessBoard(s, draw, send, active) {
+  const chess = s.kind === "chess";
+  const n = chess ? 8 : s.n;
+  const pieces = chess
+    ? [
+        ...s.fen
+          .split(" ")[0]
+          .replaceAll("/", "")
+          .replace(/[1-8]/g, (v) => " ".repeat(Number(v))),
+      ]
+    : s.board.map((v) => (v === "A" ? "P" : v === "B" ? "p" : " "));
+  const routes = chess
+    ? s.routes
+    : s.actions.map((a) => [...a.split(">").map(Number), a]);
+  const flipped = chess ? seat === 1 : seat === 0;
+  if (flipped) pieces.reverse();
+  const labels = {
+    p: "pawn",
+    n: "knight",
+    k: "king",
+    q: "queen",
+    r: "rook",
+    b: "bishop",
+  };
+  draw(pieces, n, (tile, v, index) => {
+    const i = flipped ? n * n - index - 1 : index;
+    const sq = chess ? "abcdefgh"[i % 8] + (8 - Math.floor(i / 8)) : i;
+    const dark = v === v.toLowerCase();
+    const dest = routes.filter((r) => r[0] === chosen && r[1] === sq);
+    tile.dataset.sq = sq;
+    let label = chess ? sq : "Square " + (i + 1);
+    if (v !== " ") {
+      const sprite = el("span", undefined, "piece");
+      sprite.style.backgroundPosition =
+        "" +
+        "kqbnrp".indexOf(v.toLowerCase()) * 20 +
+        "% " +
+        (dark ? 100 : 0) +
+        "%";
+      tile.append(sprite);
+      label += " " + (dark ? "black " : "white ") + labels[v.toLowerCase()];
+    }
+    tile.setAttribute("aria-label", label);
+    if (chess) {
+      if (index % n === 0) tile.append(el("small", sq[1], "rank"));
+      if (index >= 56) tile.append(el("small", sq[0], "file"));
+    }
+    if (s.lastMove?.includes(sq)) tile.classList.add("lastmove");
+    if (sq === chosen) tile.classList.add("selected");
+    if (dest.length) {
+      tile.classList.add(v === " " ? "target" : "capture");
+      tile.onclick = () => {
+        if (dest.length === 1) send(dest[0][2]);
+        else
+          dialog(
+            "Promote pawn",
+            ...dest.map((r) =>
+              button(r[2], () => {
+                $("modal").close();
+                send(r[2]);
+              }),
+            ),
+          );
+      };
+    } else if (active && routes.some((r) => r[0] === sq))
+      tile.onclick = () => {
+        chosen = chosen === sq ? null : sq;
+        render(s);
+      };
+  });
+}
+function diceBoard(s, draw, actions, send, active) {
+  const board = $("board");
+  if (s.kind === "race" || s.kind === "ludo") {
+    const n = s.kind === "race" ? Math.sqrt(s.n) : 6;
+    const cells = Array.from({ length: s.n }, (_, i) => {
+      const row = Math.floor((s.n - 1 - i) / n);
+      return row * n + (row % 2 ? n - (i % n) : (i % n) + 1);
+    });
+    draw(cells, n, (tile, pos) => {
+      tile.textContent = pos;
+      const jumps = { 3: 9, 8: 15, 17: 5, 22: 12 };
+      if (s.kind === "race" && jumps[pos]) {
+        tile.classList.add(jumps[pos] > pos ? "up" : "down");
+        tile.title = "Go to " + jumps[pos];
+        tile.setAttribute("aria-label", pos + " to " + jumps[pos]);
+      }
+      const tokens = el("span", undefined, "tokens");
+      for (const side of [0, 1]) {
+        const locations = s.kind === "race" ? [s.pos[side]] : s.tokens[side];
+        locations.forEach((p, index) => {
+          if (p === pos)
+            tokens.append(
+              el("b", s.kind === "race" ? "" : index + 1, "side" + side),
+            );
+        });
+      }
+      tile.append(tokens);
+    });
+    if (s.kind === "race") drawPaths(cells, n);
+    if (s.kind === "ludo" && s.roll)
+      actions.append(el("b", "Rolled " + s.roll));
+  } else {
+    board.classList.add("tray");
+    if (s.kind === "nim") {
+      s.piles.forEach((count, i) => {
+        const row = el("div", undefined, "pile");
+        row.append(el("strong", "Pile " + (i + 1)));
+        for (let j = 1; j <= count; j++) {
+          const key = button(j, () => send(i + ":" + j));
+          key.title = "Take " + j + " from pile " + (i + 1);
+          key.disabled = !active;
+          row.append(key);
+        }
+        if (!count) row.append(el("span", "Empty"));
+        board.append(row);
+      });
+      $("hint").textContent =
+        "Tap the number to take from a pile. " + rules.nim(s);
+      return;
+    }
+    if (["take", "mistake"].includes(s.kind)) {
+      board.append(el("strong", s.remaining + " left"));
+      const c = el("div", undefined, "counters");
+      for (let i = 0; i < s.remaining; i++) c.append(el("i"));
+      board.append(c);
+    } else if (s.kind === "box") {
+      board.append(el("strong", "Roll · " + s.roll));
+      const c = el("div", undefined, "numbers");
+      for (let i = 1; i <= 9; i++)
+        c.append(el("b", i, s.tiles[s.t].includes(i) ? "shut" : ""));
+      board.append(c);
+    } else {
+      const values = s.dice || Array(s.k || 1).fill(6);
+      const dice = el("div", undefined, "dice");
+      for (const v of values) {
+        const d = el("div", undefined, "die");
+        const pattern = ["", "4", "08", "048", "0268", "02468", "023568"][v];
+        for (let i = 0; i < 9; i++)
+          d.append(el("i", undefined, pattern.includes(i) ? "pip" : ""));
+        dice.append(d);
+      }
+      board.append(
+        dice,
+        el(
+          "strong",
+          s.kind === "pig"
+            ? "At risk · " + s.pot
+            : "Roll " + s.round + " of " + s.n * 2,
+        ),
+      );
+    }
+  }
+  if (active)
+    s.actions.forEach((a) =>
+      actions.append(button(a, () => send(a), a === "Roll" ? "primary" : "")),
+    );
+}
+function chatMessage(m) {
+  const mine = m.seat === seat;
+  if (!mine && $("form").getBoundingClientRect().bottom > innerHeight) {
+    unread++;
+    showUnread();
+  }
+  const group = el("div", undefined, "bubbleRow" + (mine ? " mine" : ""));
+  const meta = el("div", undefined, "meta");
+  const label = mine ? "You" : "Opponent";
+  const code = regions[m.seat];
+  meta.append(
+    el("strong", label),
+    el("span", code ? region(code) : ""),
+    el(
+      "time",
+      new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    ),
+  );
+  const bubble = el("div", undefined, "bubble");
+  if (m.quote) bubble.append(el("blockquote", m.quote));
+  bubble.append(el("div", m.text));
+  const respond = button(
+    "Reply",
+    () => {
+      if (closed) return;
+      reply = m.id;
+      const clear = button("", resetQuote);
+      clear.append(icon("x"));
+      clear.setAttribute("aria-label", "Cancel reply");
+      $("quote").replaceChildren(
+        el("div", "Replying to " + label + " · " + m.text),
+        clear,
+      );
+      $("message").focus();
+    },
+    "reply",
+  );
+  respond.prepend(icon("reply"));
+  group.append(meta, bubble, respond);
+  log(group);
+  $("typing").textContent = "";
+}
+socket.on("chat", chatMessage);
+socket.on("typing", (value) => {
+  clearTimeout(typingTimer);
+  $("typing").textContent = value ? "Opponent is typing…" : "";
+  typingTimer = setTimeout(() => ($("typing").textContent = ""), 2500);
+});
+let typedAt = 0;
+$("message").oninput = () => {
+  if (Date.now() - typedAt > 900 || !$("message").value) {
+    socket.volatile.emit("typing", !!$("message").value);
+    typedAt = Date.now();
+  }
+};
+function post(text, fromInput) {
+  if (!text.trim() || closed || !socket.connected) return;
+  socket.emit("chat", { text, reply }, (accepted) => {
+    if (!accepted) {
+      $("typing").textContent = "Wait a moment and send again.";
+      return;
+    }
+    if (fromInput && $("message").value === text) $("message").value = "";
+    resetQuote();
+  });
+}
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  post($("message").value, true);
+};
+for (const emoji of ["👋", "😄", "🔥", "👏", "🤝", "😂"])
+  $("emojis").append(button(emoji, () => post(emoji, false)));
+function practiceHint(s, active) {
+  if (s.end !== undefined) return "Round complete";
+  if (!active) return "Computer is thinking…";
+  if (s.kind === "chess" || s.kind === "pawn")
+    return chosen !== null
+      ? "Choose a highlighted square. Tap your piece again to deselect."
+      : "Choose one of your white pieces.";
+  if (s.kind === "ludo" && s.roll) return "Choose which pawn to move.";
+  if (s.kind === "pig" && s.pot)
+    return "Roll again or bank " + s.pot + " points.";
+  if (s.actions[0] === "Roll") return "Tap Roll to throw the dice.";
+  if (s.kind === "sos")
+    return "Placing " + letter + " · Switch letters below the board.";
+  if (s.kind === "box") return "Pick a combination for " + s.roll + ".";
+  if (s.kind === "drop") return "Choose a column.";
+  if (["take", "mistake"].includes(s.kind)) return "Choose how many to take.";
+  if (s.kind === "flip" || s.kind === "iso") return "Tap a dot to play.";
+  return "Choose an open square.";
+}
+function drawPaths(cells, n) {
+  const canvas = el("canvas");
+  canvas.width = canvas.height = 1200;
+  const ctx = canvas.getContext("2d");
+  const size = canvas.width / n;
+  const point = (pos) => {
+    const i = cells.indexOf(pos);
+    return [((i % n) + 0.5) * size, (Math.floor(i / n) + 0.5) * size];
+  };
+  ctx.lineCap = "round";
+  for (const [a, b] of [
+    [3, 9],
+    [8, 15],
+    [17, 5],
+    [22, 12],
+  ]) {
+    const [x, y] = point(a),
+      [u, v] = point(b);
+    const length = Math.hypot(u - x, v - y);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(v - y, u - x));
+    const start = size * 0.21,
+      end = length - size * 0.21;
+    if (a < b) {
+      ctx.beginPath();
+      for (let k = start + 16; k < end - 4; k += 36) {
+        ctx.moveTo(k, -21);
+        ctx.lineTo(k, 21);
+      }
+      for (const offset of [-21, 21]) {
+        ctx.moveTo(start, offset);
+        ctx.lineTo(end, offset);
+      }
+      ctx.strokeStyle = "#925024";
+      ctx.lineWidth = 16;
+      ctx.stroke();
+      ctx.strokeStyle = "#ffbc48";
+      ctx.lineWidth = 10;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(start, 0);
+      const loops = Math.max(1, Math.round(length / 170));
+      for (let j = 0; j < loops; j++) {
+        const span = (end - start) / loops,
+          x0 = start + j * span;
+        ctx.bezierCurveTo(
+          x0 + span * 0.33,
+          -64,
+          x0 + span * 0.67,
+          64,
+          x0 + span,
+          0,
+        );
+      }
+      ctx.lineWidth = 27;
+      ctx.strokeStyle = "#197865";
+      ctx.stroke();
+      ctx.lineWidth = 17;
+      ctx.strokeStyle = "#7fd85a";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(start, 0, 30, 24, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#28a46b";
+      ctx.fill();
+      for (const offset of [-10, 10]) {
+        ctx.fillStyle = "white";
+        ctx.beginPath();
+        ctx.arc(start - 9, offset, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#252239";
+        ctx.beginPath();
+        ctx.arc(start - 12, offset, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  $("board").append(canvas);
+}

@@ -1,1 +1,123 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TwoPlayerLobby.dev · The Arcade</title><link rel="stylesheet" href="/style.css"><body><header><div class="wrap bar"><a class="brand" href="/"><b class="logo">⚄</b> TwoPlayerLobby<span>.dev</span></a><nav><a href="#library">Game library</a><button id="help">How to play ↗</button></nav></div></header><main class="wrap" id="home"><section class="hero"><div class="intro"><span class="eyebrow"><i></i> MULTIPLAYER ARCADE</span><h1>Two players.<br><em>One more round.</em></h1><p>Find a stranger, pick a game, and chat as you play.</p><button class="primary" id="quick">⚡ Quick match <b>→</b></button><a class="browse" href="#library">Browse games ↓</a></div><div class="art" aria-hidden="true"><div class="orbit"></div><div class="spark">✦</div><div class="die bigdie">⚄</div><div class="die smalldie">⚁</div><div class="chip">×</div><span class="star">✧</span></div></section><section id="library"><div class="sectionhead"><div><small>THE COLLECTION</small><h2>Game library <sup>30</sup></h2></div><input id="search" placeholder="⌕  Search games" aria-label="Search games"></div><div id="filters"></div><div id="cards"></div></section></main><dialog id="modal"><button id="close" aria-label="Close">×</button><div id="detail"></div></dialog><main class="wrap" id="room" hidden><button id="exit">← Leave room</button><div class="layout"><section class="panel"><small id="mode"></small><h2 id="title"></h2><p id="status" aria-live="polite"></p><div id="board"></div><div id="actions"></div><p id="rules"></p></section><aside class="panel"><h3>Room chat</h3><div id="messages" role="log"></div><div id="quote"></div><form id="form"><input id="message" maxlength="400" placeholder="Say something…" aria-label="Chat message"><button>Send ↑</button></form></aside></div></main><footer class="wrap">TwoPlayerLobby.dev <span>Multiplayer arcade</span></footer><script src="/socket.io/socket.io.js"></script><script src="/app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TwoPlayerLobby.dev · The Arcade</title>
+    <link
+      rel="preload"
+      href="/dm.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/socket.io/socket.io.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/" aria-label="TwoPlayerLobby home"
+          ><b data-icon="gamepad-2"></b>TwoPlayerLobby<span>.dev</span></a
+        >
+        <nav>
+          <a href="#library" id="libraryLink">Game library</a
+          ><button id="help"><i data-icon="circle-help"></i>How to play</button>
+          <label id="region"
+            ><i data-icon="globe"></i><span id="regionName">Country</span
+            ><select id="country" aria-label="Country shown in chat"></select
+          ></label>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap" id="home">
+      <section class="hero">
+        <img
+          src="/art/arcade.webp"
+          width="1280"
+          height="853"
+          alt=""
+          fetchpriority="high"
+        />
+        <div class="intro">
+          <small><i></i> Multiplayer arcade</small>
+          <h1>Two players.<br /><em>One more round.</em></h1>
+          <p>Meet a stranger, play a game, and chat as you go.</p>
+          <div class="row">
+            <button class="primary" id="quick">
+              <i data-icon="zap"></i> Quick match</button
+            ><a class="browse" href="#library"
+              >Browse games <i data-icon="arrow-down"></i
+            ></a>
+          </div>
+        </div>
+      </section>
+      <section id="library">
+        <div class="sectionhead">
+          <h2>Game library <sup>30</sup></h2>
+          <div id="filters"></div>
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input
+              id="search"
+              type="search"
+              placeholder="Search games"
+              aria-label="Search games"
+          /></label>
+        </div>
+        <div id="cards"></div>
+      </section>
+    </main>
+    <dialog id="modal" aria-labelledby="modalTitle">
+      <button id="close" aria-label="Close"><i data-icon="x"></i></button>
+      <div id="detail"></div>
+    </dialog>
+    <main class="wrap" id="room" hidden>
+      <div class="roomnav">
+        <button id="exit"><i data-icon="log-out"></i>Leave room</button
+        ><span id="ping"></span>
+      </div>
+      <div class="layout">
+        <section class="panel play">
+          <div class="heading">
+            <h2 id="title"></h2>
+            <button id="learn"><i data-icon="circle-help"></i>Rules</button>
+          </div>
+          <div id="players"></div>
+          <div id="status" role="status"></div>
+          <div id="board"></div>
+          <div id="actions"></div>
+          <p id="hint"></p>
+        </section>
+        <aside class="panel">
+          <div id="chat">
+            <div class="heading">
+              <h3><i data-icon="message-circle"></i> Room chat</h3>
+              <span id="presence"></span>
+            </div>
+            <div id="messages" role="log"></div>
+            <div id="typing"></div>
+            <div id="quote"></div>
+            <div id="composer">
+              <div id="emojis"></div>
+              <form id="form">
+                <input
+                  id="message"
+                  maxlength="400"
+                  autocomplete="off"
+                  placeholder="Send a message…"
+                  aria-label="Chat message"
+                /><button class="primary" aria-label="Send">
+                  <i data-icon="send-horizontal"></i>
+                </button>
+              </form>
+            </div>
+          </div>
+          <div id="guide"></div>
+        </aside>
+      </div>
+    </main>
+    <footer class="wrap">TwoPlayerLobby.dev</footer>
+  </body>
+</html>
