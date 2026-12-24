@@ -44,174 +44,20 @@ let games = [],
   regions = [],
   typingTimer;
 const names = new Intl.DisplayNames(["en"], { type: "region" });
-const region = (code) => (code ? names.of(code) : "Hidden");
-let locationData,
-  place = {},
-  countryCode = "";
-function placeLabel(code, detail) {
-  return [region(code), code ? detail : ""].filter(Boolean).join(", ");
+function placeLabel(code, state) {
+  if (!code) return "Location unavailable";
+  return [names.of(code), state].filter(Boolean).join(", ");
 }
-function myPlace() {
-  return placeLabel(
-    countryCode,
-    [...new Set([place.city, place.state].filter(Boolean))].join(", "),
-  );
-}
-function showRegion() {
-  $("regionName").textContent = myPlace();
-  const current = document.querySelector(".editLocation");
-  if (current)
-    current.replaceChildren(icon("globe"), myPlace(), icon("chevron-right"));
-  $("region").title = "Shown in chat · " + myPlace();
-}
-function useEstimate() {
-  countryCode = locationData.suggested;
-  place = { state: locationData.state };
-  showRegion();
-}
-async function setupCountry() {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  locationData = await fetch(
-    "/countries?zone=" + encodeURIComponent(zone),
-  ).then((r) => r.json());
-  const saved = localStorage.getItem("region");
-  if (saved === null) return useEstimate();
-  countryCode = saved;
-  if (countryCode)
-    place = {
-      state: localStorage.getItem("state") || "",
-      city: countryCode === "IN" ? localStorage.getItem("city") || "" : "",
-    };
-  showRegion();
-}
-function locationEditor(done) {
-  if (!locationData) {
-    dialog(
-      "Loading locations…",
-      button("Try again", () => locationEditor(done)),
-    );
-    return;
-  }
-  const { codes, india } = locationData;
-  const country = el("select"),
-    state = el("select"),
-    city = el("input");
-  country.id = "country";
-  state.id = "indiaState";
-  city.id = "indiaCity";
-  country.add(new Option("Hide my location", ""));
-  for (const code of codes.sort((a, b) => region(a).localeCompare(region(b))))
-    country.add(new Option(region(code), code));
-  country.value = countryCode;
-  state.add(new Option("Choose a state or territory", ""));
-  for (const name of Object.keys(india).sort())
-    state.add(new Option(name, name));
-  state.value = place.state || "";
-  const suggestions = el("datalist");
-  suggestions.id = "cities";
-  city.setAttribute("list", "cities");
-  city.placeholder = "e.g. Hyderabad";
-  city.maxLength = 35;
-  city.value = place.city || "";
-  function refreshCities() {
-    const cities = india[state.value] || Object.values(india).flat();
-    suggestions.replaceChildren(...cities.map((c) => new Option(c, c)));
-  }
-  refreshCities();
-  state.onchange = () => {
-    city.value = "";
-    refreshCities();
-  };
-  city.oninput = () => {
-    city.setCustomValidity("");
-    const match = Object.keys(india).find((s) =>
-      india[s].some((c) => c.toLowerCase() === city.value.trim().toLowerCase()),
-    );
-    if (match) state.value = match;
-  };
-  function field(text, control) {
-    const label = el("label", text, "field");
-    label.append(control);
-    return label;
-  }
-  const otherState = el("input");
-  otherState.maxLength = 65;
-  otherState.value = countryCode !== "IN" ? place.state || "" : "";
-  const otherField = field("State or province", otherState);
-  const fields = el("div", undefined, "locality");
-  fields.append(
-    field("State or territory · optional", state),
-    field("City · optional", city),
-    suggestions,
-  );
-  function visibleFields() {
-    fields.hidden = country.value !== "IN";
-    otherField.hidden = !country.value || country.value === "IN";
-  }
-  country.onchange = () => {
-    otherState.value =
-      country.value === locationData.suggested ? locationData.state : "";
-    if (
-      country.value === "IN" &&
-      locationData.suggested === "IN" &&
-      !state.value
-    )
-      state.value = locationData.state;
-    visibleFields();
-  };
-  visibleFields();
-  dialog(
-    "Location in chat",
-    el(
-      "p",
-      "Your network gives an approximate country and state. You can correct or hide what appears in chat.",
-    ),
-    field("Country", country),
-    fields,
-    otherField,
-    button("Use automatic location", () => {
-      for (const key of ["region", "city", "state"])
-        localStorage.removeItem(key);
-      useEstimate();
-      done();
-    }),
-    button(
-      "Save location",
-      () => {
-        const value = city.value.trim();
-        if (
-          country.value === "IN" &&
-          value &&
-          !/^[\p{L}][\p{L}\p{M} .'-]{0,34}$/u.test(value)
-        ) {
-          city.setCustomValidity(
-            "Enter a city name using letters, spaces, apostrophes, dots or hyphens.",
-          );
-          city.reportValidity();
-          return;
-        }
-        countryCode = country.value;
-        place =
-          countryCode === "IN"
-            ? { state: state.value, city: value }
-            : countryCode
-              ? { state: otherState.value.trim() }
-              : {};
-        localStorage.setItem("region", countryCode);
-        localStorage.setItem("city", place.city || "");
-        localStorage.setItem("state", place.state || "");
-        showRegion();
-        done();
-      },
-      "primary",
-    ),
-  );
-}
-$("region").onclick = () => locationEditor(cancel);
-const locationReady = setupCountry().catch(() => {
-  $("regionName").textContent = "Unavailable";
+socket.on("location", ({ country, state }) => {
+  const label = placeLabel(country, state);
+  $("regionName").textContent = label;
+  $("region").title = "Approximate IP location · " + label;
+  const preview = document.querySelector(".locationPreview span");
+  if (preview) preview.textContent = label;
 });
-
+socket.on("disconnect", () => {
+  $("regionName").textContent = "Reconnecting…";
+});
 const rules = {
   line: (g) =>
     "Tap a free tile. Line up " +
@@ -324,13 +170,9 @@ function select(id) {
   toggle.onchange = () => (exact = toggle.checked);
   const label = el("label", undefined, "only");
   label.append(toggle, "Only match me for this game");
-  const location = button(
-    locationData ? myPlace() : "Finding location…",
-    () => locationEditor(() => select(id)),
-    "editLocation",
-  );
-  location.prepend(icon("globe"));
-  location.append(icon("chevron-right"));
+  const location = el("div", undefined, "locationPreview");
+  location.append(icon("globe"), el("span", $("regionName").textContent));
+  location.title = "Approximate IP location shown in chat";
   dialog(
     g.name,
     el("p", rules[g.kind](g)),
@@ -340,14 +182,6 @@ function select(id) {
     button("Practice solo", () => join(true)),
   );
   $("detail").prepend(picture(g));
-  const find = $("detail").querySelector(".primary");
-  if (!locationData) {
-    find.disabled = true;
-    locationReady.then(() => {
-      find.disabled = false;
-      if (!locationData) location.textContent = "Location unavailable";
-    });
-  }
 }
 socket.on("ballot", ({ choices: ids, duration }) => {
   if (!waiting) return;
@@ -411,9 +245,7 @@ function join(practice) {
   socket.emit("join", {
     id: pick,
     solo: practice,
-    country: countryCode,
     exact,
-    ...place,
   });
   dialog(
     "Finding a player…",
@@ -450,7 +282,7 @@ $("help").onclick = () =>
     ),
     el(
       "p",
-      "Your approximate country and state appear in chat. Change or hide them using the globe before joining.",
+      "Chat shows the approximate country and state associated with each player’s IP address.",
     ),
   );
 $("search").oninput = cards;
@@ -1038,7 +870,7 @@ function chatMessage(m) {
   const code = regions[m.seat];
   meta.append(
     el("strong", label),
-    el("span", code ? placeLabel(code, places[m.seat]) : ""),
+    el("span", placeLabel(code, places[m.seat])),
     el(
       "time",
       new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),

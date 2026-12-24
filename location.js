@@ -11,7 +11,7 @@ let localAddress,
 // A browser on the server itself only supplies a loopback address.
 function publicAddress() {
   if (Date.now() >= expires) {
-    expires = Date.now() + 5 * 60 * 1000;
+    expires = Date.now() + 30_000;
     localAddress = fetch("https://api.ipify.org", {
       signal: AbortSignal.timeout(2000),
     })
@@ -25,12 +25,12 @@ async function estimate(req) {
   let ip = req.socket.remoteAddress;
   if (process.env.RENDER === "true") {
     ip =
-      req.get("cf-connecting-ip") ||
-      req.get("x-forwarded-for")?.split(",").at(-1).trim() ||
+      req.headers["cf-connecting-ip"] ||
+      req.headers["x-forwarded-for"]?.split(",").at(-1).trim() ||
       ip;
   }
   ip = ip?.replace(/^::ffff:/i, "");
-  if ((ip === "::1" || ip === "127.0.0.1") && !process.env.RENDER) {
+  if ((ip === "::1" || ip === "127.0.0.1") && process.env.RENDER !== "true") {
     ip = await publicAddress();
   }
   if (!isIP(ip)) return {};

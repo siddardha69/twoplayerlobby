@@ -195,9 +195,6 @@ nav button,
   border-radius: 11px;
 }
 
-#region:focus-within {
-  outline: 2px solid var(--violet);
-}
 .hero {
   position: relative;
   overflow: hidden;
@@ -1284,9 +1281,7 @@ dialog {
 #close {
   z-index: 2;
 }
-#detail input[type="search"],
-.field select,
-.field input {
+#detail input[type="search"] {
   width: 100%;
   border: 1px solid var(--border);
   padding: 12px;
@@ -1321,9 +1316,7 @@ dialog {
   margin-left: auto;
   color: var(--violet);
 }
-.only,
-.field,
-.locality {
+.only {
   display: flex;
   gap: 8px;
   font-weight: 650;
@@ -1339,24 +1332,13 @@ dialog {
   height: 18px;
   margin: 0;
 }
-.field,
-.locality {
-  flex-direction: column;
-}
-.locality {
-  gap: 16px;
-}
-.editLocation {
-  background: var(--soft);
-  color: #6247b3;
+.locationPreview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
   font-size: 14px;
-  box-shadow: none;
-  justify-content: start;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.editLocation svg:last-child {
-  margin-left: auto;
+  font-weight: 600;
 }
 .ballot {
   display: grid;

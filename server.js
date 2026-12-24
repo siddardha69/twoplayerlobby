@@ -2,7 +2,6 @@ const { estimate } = require("./location");
 const express = require("express");
 const { Server } = require("socket.io");
 const { randomUUID, randomInt } = require("node:crypto");
-const countries = require("countries-and-timezones");
 const { catalog, game, move } = require("./games");
 const app = express();
 const http = require("node:http").createServer(app);
@@ -21,81 +20,12 @@ app.use(
   }),
 );
 app.get("/catalog", (req, res) => res.json(catalog));
-const countryCodes = Object.keys(countries.getAllCountries());
-const india = {
-  "Andhra Pradesh": ["Visakhapatnam", "Vijayawada", "Guntur", "Tirupati"],
-  "Arunachal Pradesh": ["Itanagar"],
-  Assam: ["Guwahati"],
-  Bihar: ["Patna"],
-  Chhattisgarh: ["Raipur"],
-  Goa: ["Panaji"],
-  Gujarat: ["Ahmedabad", "Surat", "Vadodara"],
-  Haryana: ["Gurugram", "Faridabad"],
-  "Himachal Pradesh": ["Shimla"],
-  Jharkhand: ["Ranchi"],
-  Karnataka: ["Bengaluru", "Mysuru", "Mangaluru"],
-  Kerala: ["Kochi", "Thiruvananthapuram", "Kozhikode"],
-  "Madhya Pradesh": ["Indore", "Bhopal"],
-  Maharashtra: ["Mumbai", "Pune", "Nagpur", "Nashik"],
-  Manipur: ["Imphal"],
-  Meghalaya: ["Shillong"],
-  Mizoram: ["Aizawl"],
-  Nagaland: ["Kohima"],
-  Odisha: ["Bhubaneswar", "Cuttack"],
-  Punjab: ["Ludhiana", "Amritsar"],
-  Rajasthan: ["Jaipur", "Jodhpur"],
-  Sikkim: ["Gangtok"],
-  "Tamil Nadu": ["Chennai", "Coimbatore", "Madurai"],
-  Telangana: ["Hyderabad", "Warangal", "Karimnagar"],
-  Tripura: ["Agartala"],
-  "Uttar Pradesh": ["Lucknow", "Noida", "Varanasi", "Kanpur", "Agra"],
-  Uttarakhand: ["Dehradun"],
-  "West Bengal": ["Kolkata", "Siliguri"],
-  "Andaman and Nicobar Islands": ["Sri Vijaya Puram"],
-  Chandigarh: ["Chandigarh"],
-  "Dadra and Nagar Haveli and Daman and Diu": ["Daman"],
-  Delhi: ["New Delhi"],
-  "Jammu and Kashmir": ["Jammu", "Srinagar"],
-  Ladakh: ["Leh"],
-  Lakshadweep: ["Kavaratti"],
-  Puducherry: ["Puducherry"],
-};
-function chatPlace({ country, city, state }) {
-  if (!countryCodes.includes(country)) return "";
-  if (country !== "IN")
-    return typeof state === "string" &&
-      /^[\p{L}\p{M} .’'()-]{1,65}$/u.test(state)
-      ? state.trim()
-      : "";
-  const validState =
-    typeof state === "string" && Object.hasOwn(india, state) ? state : "";
-  const validCity =
-    typeof city === "string" && /^[\p{L}][\p{L}\p{M} .'-]{0,34}$/u.test(city)
-      ? city.trim()
-      : "";
-  return [...new Set([validCity, validState].filter(Boolean))].join(", ");
-}
-app.get("/countries", async (req, res) => {
-  res.set("Cache-Control", "private, no-store");
-  const detected = await estimate(req).catch(() => ({}));
-  const country = countryCodes.includes(detected.country)
-    ? detected.country
-    : "";
-  const state =
-    country === "IN"
-      ? Object.keys(india).find(
-          (name) => name.toLowerCase() === detected.state?.toLowerCase(),
-        )
-      : detected.state;
-
-  const zone = String(req.query.zone || "").slice(0, 80);
-  const matches = countries.getTimezone(zone)?.countries || [];
-  res.json({
-    codes: countryCodes,
-    india,
-    suggested: country || (matches.length === 1 ? matches[0] : ""),
-    state: (country && state) || "",
-  });
+// Resolve on the server before the socket can join a queue.
+io.use(async (player, next) => {
+  const location = await estimate(player.request).catch(() => ({}));
+  player.country = location.country || "";
+  player.place = player.country ? location.state || "" : "";
+  next();
 });
 let queue = [];
 function broadcast(room, event, data) {
@@ -145,17 +75,16 @@ function update(room, action) {
   }
 }
 io.on("connection", (player) => {
+  player.emit("location", { country: player.country, state: player.place });
   player.on("latency", (ack) => {
     if (typeof ack === "function") ack();
   });
   player.on("disconnect", () => leave(player));
   player.on("leave", () => leave(player));
   player.on("join", (request) => {
-    const { id, solo, country } = request || {};
+    const { id, solo } = request || {};
     if (!Number.isInteger(id) || !catalog[id]) return;
     leave(player);
-    player.country = countryCodes.includes(country) ? country : "";
-    player.place = chatPlace(request);
     const exact = request.exact === true;
     const matches = queue.filter((x) => x.id === id);
     const pool =
