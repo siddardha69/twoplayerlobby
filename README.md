@@ -1,3 +1,3 @@
-# TwoPlayerGames.dev
+# TwoPlayerLobby.dev
 Run npm install and npm start, then open http://localhost:4173. Set PORT to change the listening port. Run npm test for simulated game checks.
 Matchmaking pairs people waiting for the same game. Quick match uses Tic-Tac-Toe. Practice pairs a player with a computer making legal moves. Rooms and chat history live in memory and end when a player leaves. A single Node.js process serves the site and Socket.IO connections. For an internet launch, host the Node server with HTTPS and WebSocket support, then point your domain at that host. A static Pages upload alone cannot run the multiplayer server.
