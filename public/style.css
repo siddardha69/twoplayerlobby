@@ -1487,3 +1487,33 @@ dialog {
     font-size: 15px;
   }
 }
+
+#regionName {
+  max-width: min(25vw, 260px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+footer a {
+  float: right;
+}
+@media (max-width: 600px) {
+  #regionName {
+    max-width: 22vw;
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.2;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  #region {
+    padding: 7px;
+    gap: 4px;
+  }
+  footer a {
+    float: none;
+    display: block;
+    margin-top: 5px;
+  }
+}

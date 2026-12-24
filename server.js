@@ -1,3 +1,4 @@
+const { estimate } = require("./location");
 const express = require("express");
 const { Server } = require("socket.io");
 const { randomUUID, randomInt } = require("node:crypto");
@@ -59,8 +60,13 @@ const india = {
   Lakshadweep: ["Kavaratti"],
   Puducherry: ["Puducherry"],
 };
-function indianPlace({ country, city, state }) {
-  if (country !== "IN") return "";
+function chatPlace({ country, city, state }) {
+  if (!countryCodes.includes(country)) return "";
+  if (country !== "IN")
+    return typeof state === "string" &&
+      /^[\p{L}\p{M} .’'()-]{1,65}$/u.test(state)
+      ? state.trim()
+      : "";
   const validState =
     typeof state === "string" && Object.hasOwn(india, state) ? state : "";
   const validCity =
@@ -69,13 +75,26 @@ function indianPlace({ country, city, state }) {
       : "";
   return [...new Set([validCity, validState].filter(Boolean))].join(", ");
 }
-app.get("/countries", (req, res) => {
+app.get("/countries", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const detected = await estimate(req).catch(() => ({}));
+  const country = countryCodes.includes(detected.country)
+    ? detected.country
+    : "";
+  const state =
+    country === "IN"
+      ? Object.keys(india).find(
+          (name) => name.toLowerCase() === detected.state?.toLowerCase(),
+        )
+      : detected.state;
+
   const zone = String(req.query.zone || "").slice(0, 80);
   const matches = countries.getTimezone(zone)?.countries || [];
   res.json({
     codes: countryCodes,
     india,
-    suggested: matches.length === 1 ? matches[0] : "",
+    suggested: country || (matches.length === 1 ? matches[0] : ""),
+    state: (country && state) || "",
   });
 });
 let queue = [];
@@ -136,7 +155,7 @@ io.on("connection", (player) => {
     if (!Number.isInteger(id) || !catalog[id]) return;
     leave(player);
     player.country = countryCodes.includes(country) ? country : "";
-    player.place = indianPlace(request);
+    player.place = chatPlace(request);
     const exact = request.exact === true;
     const matches = queue.filter((x) => x.id === id);
     const pool =
